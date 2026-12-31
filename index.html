@@ -8,14 +8,21 @@
     body { margin: 0; overflow: hidden; background: #1e1e1e; user-select: none; font-family: sans-serif; }
     canvas { display: block; touch-action: none; }
     .controls { position: fixed; top: 12px; left: 12px; z-index: 10; color: #e5e5e5; font-size: 14px; }
-    .btn { background: #2d2d2d; color: #e5e5e5; border: 1px solid #555; border-radius: 6px; padding: 7px 10px; cursor: pointer; }
+    .btn { background: #2d2d2d; color: #e5e5e5; border: 1px solid #555; border-radius: 6px; padding: 7px 10px; cursor: pointer; font-size: 13px; }
+    .btn:hover { background: #3a3a3a; }
     .primary { background: #0e639c; border-color: #1177bb; color: #fff; }
+    .primary:hover { background: #1177bb; }
+    .row { display: flex; gap: 6px; }
+    .row .btn { flex: 1; }
     .panel { margin-top: 8px; padding: 12px; width: 230px; background: #252526; border: 1px solid #444; border-radius: 10px; display: none; flex-direction: column; gap: 9px; user-select: text; }
     .panel.open { display: flex; }
     .panel label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #bdbdbd; }
-    .panel input[type="text"], .panel select { padding: 6px 8px; border-radius: 6px; border: 1px solid #555; background: #1e1e1e; color: #fff; }
+    .panel input[type="text"] { padding: 6px 8px; border-radius: 6px; border: 1px solid #555; background: #1e1e1e; color: #fff; }
     .panel input[type="color"] { width: 100%; height: 34px; border: 1px solid #555; border-radius: 6px; background: #1e1e1e; }
     .panel input[type="file"] { font-size: 12px; color: #e5e5e5; }
+    .panel input[type="range"] { width: 100%; accent-color: #0e639c; }
+    .count-header { display: flex; justify-content: space-between; align-items: center; }
+    .count-badge { color: #4fc1ff; font-weight: bold; }
   </style>
 </head>
 <body>
@@ -24,18 +31,17 @@
   <div class="panel" id="panel">
     <label>Bouncing text<input type="text" id="textInput" maxlength="60"></label>
     <label>Browser tab name<input type="text" id="titleInput" maxlength="60"></label>
-    <label>Font
-      <select id="fontInput">
-        <option value="sans-serif">Sans-serif</option>
-        <option value="serif">Serif</option>
-        <option value="monospace">Monospace</option>
-        <option value="cursive">Cursive</option>
-        <option value="fantasy">Fantasy</option>
-        <option value="Impact, sans-serif">Impact</option>
-        <option value="'Comic Sans MS', cursive">Comic Sans</option>
-      </select>
-    </label>
     <label>Text color<input type="color" id="colorInput"></label>
+
+    <label>
+      <span class="count-header">Count on screen <span class="count-badge" id="countLabel">1</span></span>
+      <input type="range" id="countSlider" min="1" max="20" value="1">
+    </label>
+    <div class="row">
+      <button type="button" class="btn" id="addOneBtn">+1 Duplicate</button>
+      <button type="button" class="btn" id="multiplyBtn">×2 Multiply</button>
+    </div>
+
     <button type="button" class="btn primary" id="convertBtn">Convert text to image</button>
     <button type="button" class="btn" id="downloadBtn">Save image to Downloads</button>
     <label>Load image from Downloads<input type="file" id="fileInput" accept="image/*"></label>
@@ -46,7 +52,8 @@
 <script>
   const canvas = document.getElementById('canvas');
   const ctx = canvas.getContext('2d');
-  const defaults = { text: 'Drag or Push Me!', title: 'Bouncing Interactive Text', color: '#4fc1ff', fontFamily: 'sans-serif' };
+  const MAX_SPRITES = 40;
+  const defaults = { text: 'Drag or Push Me!', title: 'Bouncing Interactive Text', color: '#4fc1ff', count: 1 };
 
   function resize() {
     canvas.width = window.innerWidth;
@@ -55,46 +62,76 @@
   resize();
   window.addEventListener('resize', resize);
 
-  const sprite = {
+  const state = {
     mode: 'text',
     text: localStorage.getItem('bouncingText') ?? defaults.text,
     color: localStorage.getItem('bouncingTextColor') ?? defaults.color,
-    fontFamily: localStorage.getItem('bouncingFontFamily') ?? defaults.fontFamily,
-    x: canvas.width / 2,
-    y: canvas.height / 2,
-    vx: 4,
-    vy: 3,
-    w: 0,
-    h: 48,
+    font: 'bold 48px sans-serif',
     img: null,
     imgUrl: '',
-    dragging: false,
-    pointerId: null
+    imgW: 0,
+    imgH: 48
   };
 
-  function getFont() {
-    return `bold 48px ${sprite.fontFamily}`;
+  let sprites = [];
+  let draggedSprite = null;
+
+  function createSprite(base) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 3 + Math.random() * 3.5;
+    return {
+      x: base ? base.x : canvas.width / 2,
+      y: base ? base.y : canvas.height / 2,
+      vx: base ? Math.cos(angle) * speed : 4,
+      vy: base ? Math.sin(angle) * speed : 3,
+      w: state.mode === 'image' ? state.imgW : 0,
+      h: state.mode === 'image' ? state.imgH : 48,
+      dragging: false,
+      pointerId: null
+    };
+  }
+
+  function syncCountUI() {
+    $('countLabel').textContent = sprites.length;
+    $('countSlider').value = Math.min(20, sprites.length);
+    localStorage.setItem('bouncingCount', String(sprites.length));
+  }
+
+  function setSpriteCount(target) {
+    const clamped = Math.max(1, Math.min(MAX_SPRITES, target));
+    while (sprites.length < clamped) {
+      const origin = sprites[Math.floor(Math.random() * sprites.length)];
+      sprites.push(createSprite(origin));
+    }
+    if (sprites.length > clamped) {
+      sprites.length = clamped;
+      if (draggedSprite && !sprites.includes(draggedSprite)) {
+        draggedSprite = null;
+      }
+    }
+    syncCountUI();
   }
 
   document.title = localStorage.getItem('bouncingTabTitle') ?? defaults.title;
 
-  const $ = (id) => document.getElementById(id);
-  $('textInput').value = sprite.text;
+  const $= (id) => document.getElementById(id);$('textInput').value = state.text;
   $('titleInput').value = document.title;
-  $('fontInput').value = sprite.fontFamily;
-  $('colorInput').value = sprite.color;
+  $('colorInput').value = state.color;
+
+  const savedCount = parseInt(localStorage.getItem('bouncingCount'), 10);
+  sprites.push(createSprite(null));
+  setSpriteCount(Number.isFinite(savedCount) ? savedCount : defaults.count);
 
   function textToDataUrl() {
     const off = document.createElement('canvas');
     const octx = off.getContext('2d');
-    const label = sprite.text.trim() || defaults.text;
-    const font = getFont();
-    octx.font = font;
+    const label = state.text.trim() || defaults.text;
+    octx.font = state.font;
     const m = octx.measureText(label);
     off.width = Math.ceil(m.width + 56);
     off.height = Math.ceil((m.actualBoundingBoxAscent || 38) + (m.actualBoundingBoxDescent || 12) + 40);
-    octx.font = font;
-    octx.fillStyle = sprite.color;
+    octx.font = state.font;
+    octx.fillStyle = state.color;
     octx.textAlign = 'center';
     octx.textBaseline = 'middle';
     octx.fillText(label, off.width / 2, off.height / 2);
@@ -105,22 +142,26 @@
     const img = new Image();
     img.onload = () => {
       const scale = Math.min(1, 260 / Math.max(img.width, img.height));
-      sprite.img = img;
-      sprite.imgUrl = src;
-      sprite.w = img.width * scale;
-      sprite.h = img.height * scale;
-      sprite.mode = 'image';
+      state.img = img;
+      state.imgUrl = src;
+      state.imgW = img.width * scale;
+      state.imgH = img.height * scale;
+      state.mode = 'image';
+      for (const s of sprites) {
+        s.w = state.imgW;
+        s.h = state.imgH;
+      }
     };
     img.src = src;
   }
 
-  $('toggleBtn').addEventListener('click', () => $('panel').classList.toggle('open'));
+  $('toggleBtn').addEventListener('click', () =>$('panel').classList.toggle('open'));
 
   $('textInput').addEventListener('input', (e) => {
-    sprite.text = e.target.value || ' ';
-    sprite.mode = 'text';
-    sprite.h = 48;
-    localStorage.setItem('bouncingText', sprite.text);
+    state.text = e.target.value || ' ';
+    state.mode = 'text';
+    for (const s of sprites) s.h = 48;
+    localStorage.setItem('bouncingText', state.text);
   });
 
   $('titleInput').addEventListener('input', (e) => {
@@ -129,142 +170,26 @@
     localStorage.setItem('bouncingTabTitle', next);
   });
 
-  $('fontInput').addEventListener('change', (e) => {
-    sprite.fontFamily = e.target.value;
-    sprite.mode = 'text';
-    sprite.h = 48;
-    localStorage.setItem('bouncingFontFamily', sprite.fontFamily);
+  $('colorInput').addEventListener('input', (e) => {
+    state.color = e.target.value;
+    state.mode = 'text';
+    for (const s of sprites) s.h = 48;
+    localStorage.setItem('bouncingTextColor', state.color);
   });
 
-  $('colorInput').addEventListener('input', (e) => {
-    sprite.color = e.target.value;
-    sprite.mode = 'text';
-    sprite.h = 48;
-    localStorage.setItem('bouncingTextColor', sprite.color);
+  $('countSlider').addEventListener('input', (e) => {
+    setSpriteCount(parseInt(e.target.value, 10));
+  });
+
+  $('addOneBtn').addEventListener('click', () => {
+    setSpriteCount(sprites.length + 1);
+  });
+
+  $('multiplyBtn').addEventListener('click', () => {
+    setSpriteCount(sprites.length * 2);
   });
 
   $('convertBtn').addEventListener('click', () => setSpriteImage(textToDataUrl()));
 
   $('downloadBtn').addEventListener('click', () => {
-    const label = sprite.text.trim() || defaults.text;
-    const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'bouncing-image';
-    const a = document.createElement('a');
-    a.download = `${slug}.png`;
-    a.href = sprite.mode === 'image' && sprite.imgUrl ? sprite.imgUrl : textToDataUrl();
-    a.click();
-  });
-
-  $('fileInput').addEventListener('change', (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setSpriteImage(reader.result);
-    reader.readAsDataURL(file);
-  });
-
-  $('resetBtn').addEventListener('click', () => {
-    sprite.mode = 'text';
-    sprite.img = null;
-    sprite.imgUrl = '';
-    sprite.text = defaults.text;
-    sprite.color = defaults.color;
-    sprite.fontFamily = defaults.fontFamily;
-    sprite.h = 48;
-    document.title = defaults.title;
-    $('textInput').value = defaults.text;
-    $('titleInput').value = defaults.title;
-    $('fontInput').value = defaults.fontFamily;
-    $('colorInput').value = defaults.color;
-    $('fileInput').value = '';
-    localStorage.removeItem('bouncingText');
-    localStorage.removeItem('bouncingTabTitle');
-    localStorage.removeItem('bouncingFontFamily');
-    localStorage.removeItem('bouncingTextColor');
-  });
-
-  const ptr = { x: 0, y: 0 };
-
-  function hitTest(px, py) {
-    if (sprite.mode === 'text') {
-      ctx.font = getFont();
-      sprite.w = ctx.measureText(sprite.text).width;
-    }
-    const pad = 24;
-    return (
-      px >= sprite.x - sprite.w / 2 - pad &&
-      px <= sprite.x + sprite.w / 2 + pad &&
-      py >= sprite.y - sprite.h / 2 - pad &&
-      py <= sprite.y + sprite.h / 2 + pad
-    );
-  }
-
-  canvas.addEventListener('pointerdown', (e) => {
-    ptr.x = e.clientX;
-    ptr.y = e.clientY;
-    if (hitTest(e.clientX, e.clientY)) {
-      sprite.dragging = true;
-      sprite.pointerId = e.pointerId;
-      sprite.vx = 0;
-      sprite.vy = 0;
-      canvas.setPointerCapture(e.pointerId);
-    }
-  });
-
-  canvas.addEventListener('pointermove', (e) => {
-    const dx = e.clientX - ptr.x;
-    const dy = e.clientY - ptr.y;
-    ptr.x = e.clientX;
-    ptr.y = e.clientY;
-    if (sprite.dragging && e.pointerId === sprite.pointerId) {
-      sprite.x = e.clientX;
-      sprite.y = e.clientY;
-      sprite.vx = dx * 0.5;
-      sprite.vy = dy * 0.5;
-    } else if (e.pointerType === 'mouse' && hitTest(e.clientX, e.clientY)) {
-      sprite.vx += dx * 0.1;
-      sprite.vy += dy * 0.1;
-    }
-  });
-
-  function release(e) {
-    if (sprite.dragging && e.pointerId === sprite.pointerId) {
-      sprite.dragging = false;
-      sprite.pointerId = null;
-    }
-  }
-  canvas.addEventListener('pointerup', release);
-  canvas.addEventListener('pointercancel', release);
-
-  function animate() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (sprite.mode === 'text') {
-      ctx.font = getFont();
-      sprite.w = ctx.measureText(sprite.text).width;
-    }
-    const hw = sprite.w / 2;
-    const hh = sprite.h / 2;
-
-    if (!sprite.dragging) {
-      sprite.x += sprite.vx;
-      sprite.y += sprite.vy;
-      if (sprite.x + hw >= canvas.width) { sprite.x = canvas.width - hw; sprite.vx = -Math.abs(sprite.vx); }
-      else if (sprite.x - hw <= 0) { sprite.x = hw; sprite.vx = Math.abs(sprite.vx); }
-      if (sprite.y + hh >= canvas.height) { sprite.y = canvas.height - hh; sprite.vy = -Math.abs(sprite.vy); }
-      else if (sprite.y - hh <= 0) { sprite.y = hh; sprite.vy = Math.abs(sprite.vy); }
-    }
-
-    if (sprite.mode === 'image' && sprite.img) {
-      ctx.drawImage(sprite.img, sprite.x - hw, sprite.y - hh, sprite.w, sprite.h);
-    } else {
-      ctx.font = getFont();
-      ctx.fillStyle = sprite.color;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(sprite.text, sprite.x, sprite.y);
-    }
-    requestAnimationFrame(animate);
-  }
-  animate();
-</script>
-</body>
-</html>
+    const label = state.text.trim() || defaults.text;
