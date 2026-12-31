@@ -52,6 +52,7 @@
 <script>
   const canvas = document.getElementById('canvas');
   const ctx = canvas.getContext('2d');
+  const $ = (id) => document.getElementById(id);
   const MAX_SPRITES = 40;
   const defaults = { text: 'Drag or Push Me!', title: 'Bouncing Interactive Text', color: '#4fc1ff', count: 1 };
 
@@ -114,7 +115,7 @@
 
   document.title = localStorage.getItem('bouncingTabTitle') ?? defaults.title;
 
-  const $= (id) => document.getElementById(id);$('textInput').value = state.text;
+  $('textInput').value = state.text;
   $('titleInput').value = document.title;
   $('colorInput').value = state.color;
 
@@ -155,7 +156,7 @@
     img.src = src;
   }
 
-  $('toggleBtn').addEventListener('click', () =>$('panel').classList.toggle('open'));
+  $('toggleBtn').addEventListener('click', () => $('panel').classList.toggle('open'));
 
   $('textInput').addEventListener('input', (e) => {
     state.text = e.target.value || ' ';
@@ -193,3 +194,142 @@
 
   $('downloadBtn').addEventListener('click', () => {
     const label = state.text.trim() || defaults.text;
+    const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'bouncing-image';
+    const a = document.createElement('a');
+    a.download = `${slug}.png`;
+    a.href = state.mode === 'image' && state.imgUrl ? state.imgUrl : textToDataUrl();
+    a.click();
+  });
+
+  $('fileInput').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setSpriteImage(reader.result);
+    reader.readAsDataURL(file);
+  });
+
+  $('resetBtn').addEventListener('click', () => {
+    state.mode = 'text';
+    state.img = null;
+    state.imgUrl = '';
+    state.text = defaults.text;
+    state.color = defaults.color;
+    document.title = defaults.title;
+    $('textInput').value = defaults.text;
+    $('titleInput').value = defaults.title;
+    $('colorInput').value = defaults.color;
+    $('fileInput').value = '';
+    sprites = [createSprite(null)];
+    draggedSprite = null;
+    syncCountUI();
+    localStorage.removeItem('bouncingText');
+    localStorage.removeItem('bouncingTabTitle');
+    localStorage.removeItem('bouncingTextColor');
+    localStorage.removeItem('bouncingCount');
+  });
+
+  const ptr = { x: 0, y: 0 };
+
+  function hitTest(s, px, py) {
+    if (state.mode === 'text') {
+      ctx.font = state.font;
+      s.w = ctx.measureText(state.text).width;
+    }
+    const pad = 24;
+    return (
+      px >= s.x - s.w / 2 - pad &&
+      px <= s.x + s.w / 2 + pad &&
+      py >= s.y - s.h / 2 - pad &&
+      py <= s.y + s.h / 2 + pad
+    );
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    ptr.x = e.clientX;
+    ptr.y = e.clientY;
+    for (let i = sprites.length - 1; i >= 0; i--) {
+      const s = sprites[i];
+      if (hitTest(s, e.clientX, e.clientY)) {
+        s.dragging = true;
+        s.pointerId = e.pointerId;
+        s.vx = 0;
+        s.vy = 0;
+        draggedSprite = s;
+        canvas.setPointerCapture(e.pointerId);
+        break;
+      }
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const dx = e.clientX - ptr.x;
+    const dy = e.clientY - ptr.y;
+    ptr.x = e.clientX;
+    ptr.y = e.clientY;
+    if (draggedSprite && draggedSprite.dragging && e.pointerId === draggedSprite.pointerId) {
+      draggedSprite.x = e.clientX;
+      draggedSprite.y = e.clientY;
+      draggedSprite.vx = dx * 0.5;
+      draggedSprite.vy = dy * 0.5;
+    } else if (e.pointerType === 'mouse') {
+      for (const s of sprites) {
+        if (hitTest(s, e.clientX, e.clientY)) {
+          s.vx += dx * 0.1;
+          s.vy += dy * 0.1;
+        }
+      }
+    }
+  });
+
+  function release(e) {
+    if (draggedSprite && draggedSprite.dragging && e.pointerId === draggedSprite.pointerId) {
+      draggedSprite.dragging = false;
+      draggedSprite.pointerId = null;
+      draggedSprite = null;
+    }
+  }
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+
+  function animate() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    let textWidth = 0;
+    if (state.mode === 'text') {
+      ctx.font = state.font;
+      textWidth = ctx.measureText(state.text).width;
+      ctx.fillStyle = state.color;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+    }
+
+    for (const s of sprites) {
+      if (state.mode === 'text') {
+        s.w = textWidth;
+        s.h = 48;
+      }
+      const hw = s.w / 2;
+      const hh = s.h / 2;
+
+      if (!s.dragging) {
+        s.x += s.vx;
+        s.y += s.vy;
+        if (s.x + hw >= canvas.width) { s.x = canvas.width - hw; s.vx = -Math.abs(s.vx); }
+        else if (s.x - hw <= 0) { s.x = hw; s.vx = Math.abs(s.vx); }
+        if (s.y + hh >= canvas.height) { s.y = canvas.height - hh; s.vy = -Math.abs(s.vy); }
+        else if (s.y - hh <= 0) { s.y = hh; s.vy = Math.abs(s.vy); }
+      }
+
+      if (state.mode === 'image' && state.img) {
+        ctx.drawImage(state.img, s.x - hw, s.y - hh, s.w, s.h);
+      } else {
+        ctx.fillText(state.text, s.x, s.y);
+      }
+    }
+    requestAnimationFrame(animate);
+  }
+  animate();
+</script>
+</body>
+</html>
