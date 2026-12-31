@@ -13,7 +13,7 @@
     .panel { margin-top: 8px; padding: 12px; width: 230px; background: #252526; border: 1px solid #444; border-radius: 10px; display: none; flex-direction: column; gap: 9px; user-select: text; }
     .panel.open { display: flex; }
     .panel label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #bdbdbd; }
-    .panel input[type="text"] { padding: 6px 8px; border-radius: 6px; border: 1px solid #555; background: #1e1e1e; color: #fff; }
+    .panel input[type="text"], .panel select { padding: 6px 8px; border-radius: 6px; border: 1px solid #555; background: #1e1e1e; color: #fff; }
     .panel input[type="color"] { width: 100%; height: 34px; border: 1px solid #555; border-radius: 6px; background: #1e1e1e; }
     .panel input[type="file"] { font-size: 12px; color: #e5e5e5; }
   </style>
@@ -24,6 +24,17 @@
   <div class="panel" id="panel">
     <label>Bouncing text<input type="text" id="textInput" maxlength="60"></label>
     <label>Browser tab name<input type="text" id="titleInput" maxlength="60"></label>
+    <label>Font
+      <select id="fontInput">
+        <option value="sans-serif">Sans-serif</option>
+        <option value="serif">Serif</option>
+        <option value="monospace">Monospace</option>
+        <option value="cursive">Cursive</option>
+        <option value="fantasy">Fantasy</option>
+        <option value="Impact, sans-serif">Impact</option>
+        <option value="'Comic Sans MS', cursive">Comic Sans</option>
+      </select>
+    </label>
     <label>Text color<input type="color" id="colorInput"></label>
     <button type="button" class="btn primary" id="convertBtn">Convert text to image</button>
     <button type="button" class="btn" id="downloadBtn">Save image to Downloads</button>
@@ -35,7 +46,7 @@
 <script>
   const canvas = document.getElementById('canvas');
   const ctx = canvas.getContext('2d');
-  const defaults = { text: 'Drag or Push Me!', title: 'Bouncing Interactive Text', color: '#4fc1ff' };
+  const defaults = { text: 'Drag or Push Me!', title: 'Bouncing Interactive Text', color: '#4fc1ff', fontFamily: 'sans-serif' };
 
   function resize() {
     canvas.width = window.innerWidth;
@@ -48,7 +59,7 @@
     mode: 'text',
     text: localStorage.getItem('bouncingText') ?? defaults.text,
     color: localStorage.getItem('bouncingTextColor') ?? defaults.color,
-    font: 'bold 48px sans-serif',
+    fontFamily: localStorage.getItem('bouncingFontFamily') ?? defaults.fontFamily,
     x: canvas.width / 2,
     y: canvas.height / 2,
     vx: 4,
@@ -61,22 +72,28 @@
     pointerId: null
   };
 
+  function getFont() {
+    return `bold 48px ${sprite.fontFamily}`;
+  }
+
   document.title = localStorage.getItem('bouncingTabTitle') ?? defaults.title;
 
   const $ = (id) => document.getElementById(id);
   $('textInput').value = sprite.text;
   $('titleInput').value = document.title;
+  $('fontInput').value = sprite.fontFamily;
   $('colorInput').value = sprite.color;
 
   function textToDataUrl() {
     const off = document.createElement('canvas');
     const octx = off.getContext('2d');
     const label = sprite.text.trim() || defaults.text;
-    octx.font = sprite.font;
+    const font = getFont();
+    octx.font = font;
     const m = octx.measureText(label);
     off.width = Math.ceil(m.width + 56);
     off.height = Math.ceil((m.actualBoundingBoxAscent || 38) + (m.actualBoundingBoxDescent || 12) + 40);
-    octx.font = sprite.font;
+    octx.font = font;
     octx.fillStyle = sprite.color;
     octx.textAlign = 'center';
     octx.textBaseline = 'middle';
@@ -112,6 +129,13 @@
     localStorage.setItem('bouncingTabTitle', next);
   });
 
+  $('fontInput').addEventListener('change', (e) => {
+    sprite.fontFamily = e.target.value;
+    sprite.mode = 'text';
+    sprite.h = 48;
+    localStorage.setItem('bouncingFontFamily', sprite.fontFamily);
+  });
+
   $('colorInput').addEventListener('input', (e) => {
     sprite.color = e.target.value;
     sprite.mode = 'text';
@@ -144,14 +168,17 @@
     sprite.imgUrl = '';
     sprite.text = defaults.text;
     sprite.color = defaults.color;
+    sprite.fontFamily = defaults.fontFamily;
     sprite.h = 48;
     document.title = defaults.title;
     $('textInput').value = defaults.text;
     $('titleInput').value = defaults.title;
+    $('fontInput').value = defaults.fontFamily;
     $('colorInput').value = defaults.color;
     $('fileInput').value = '';
     localStorage.removeItem('bouncingText');
     localStorage.removeItem('bouncingTabTitle');
+    localStorage.removeItem('bouncingFontFamily');
     localStorage.removeItem('bouncingTextColor');
   });
 
@@ -159,7 +186,7 @@
 
   function hitTest(px, py) {
     if (sprite.mode === 'text') {
-      ctx.font = sprite.font;
+      ctx.font = getFont();
       sprite.w = ctx.measureText(sprite.text).width;
     }
     const pad = 24;
@@ -211,7 +238,7 @@
   function animate() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (sprite.mode === 'text') {
-      ctx.font = sprite.font;
+      ctx.font = getFont();
       sprite.w = ctx.measureText(sprite.text).width;
     }
     const hw = sprite.w / 2;
@@ -229,7 +256,7 @@
     if (sprite.mode === 'image' && sprite.img) {
       ctx.drawImage(sprite.img, sprite.x - hw, sprite.y - hh, sprite.w, sprite.h);
     } else {
-      ctx.font = sprite.font;
+      ctx.font = getFont();
       ctx.fillStyle = sprite.color;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
